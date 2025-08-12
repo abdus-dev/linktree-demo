@@ -5,43 +5,445 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Linktree Benzeri Demo</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #f0f0f0; margin: 0; padding: 0; }
-    .container { max-width: 500px; margin: auto; background: white; padding: 20px; border-radius: 8px; margin-top: 50px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
-    h1 { text-align: center; }
-    form { display: flex; flex-direction: column; gap: 10px; }
-    input { padding: 10px; font-size: 16px; }
-    button { padding: 10px; font-size: 16px; background: #4CAF50; color: white; border: none; cursor: pointer; }
-    button:hover { background: #45a049; }
-    .link { display: block; margin: 10px 0; padding: 10px; background: #ddd; border-radius: 5px; text-align: center; text-decoration: none; color: black; }
+    :root{
+      --bg:#0f1220; --card:#161a2b; --muted:#8a91b4; --text:#e7eaf6; --accent:#6d7cff; --accent-2:#2dd4bf;
+      --danger:#ef4444; --ok:#22c55e; --warn:#f59e0b;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial;
+      background:linear-gradient(180deg,#0b0e1a,#0f1220 40%,#0b0e1a);
+      color:var(--text); min-height:100vh;}
+    a{color:var(--accent); text-decoration:none}
+    .container{max-width:1100px;margin:0 auto;padding:24px}
+    .grid{display:grid; gap:24px}
+    .card{background:var(--card); border:1px solid #222741; border-radius:16px; padding:20px; box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .row{display:flex; gap:12px; align-items:center; flex-wrap:wrap}
+    .between{display:flex; align-items:center; justify-content:space-between; gap:12px}
+    .muted{color:var(--muted)}
+    .btn{background:var(--accent); color:white; border:none; padding:10px 14px; border-radius:10px; cursor:pointer; font-weight:600}
+    .btn.secondary{background:#2b3254}
+    .btn.ghost{background:transparent; border:1px solid #2b3254}
+    .btn.danger{background:var(--danger)}
+    .btn.ok{background:var(--ok)}
+    .input, select, textarea{width:100%; padding:10px 12px; border-radius:10px; border:1px solid #2b3254; background:#0f1327; color:var(--text)}
+    .title{font-size:24px; font-weight:800; letter-spacing:.3px}
+    .tabs{display:flex; gap:8px; background:#0f1327; border:1px solid #2b3254; padding:6px; border-radius:12px; width:max-content}
+    .tab{padding:8px 14px; border-radius:8px; cursor:pointer; font-weight:700; color:var(--muted)}
+    .tab.active{background:var(--accent); color:white}
+    .tag{font-size:12px; padding:4px 8px; border:1px solid #2b3254; border-radius:999px; color:var(--muted)}
+    .list{display:grid; gap:12px}
+    .link-item{display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; padding:12px; border:1px solid #2b3254; border-radius:12px; background:#0f1327}
+    .public-btn{display:block; width:100%; text-align:center; padding:12px; border-radius:12px; background:var(--accent); color:white; font-weight:700}
+    .split{display:grid; grid-template-columns:1.4fr .8fr; gap:24px}
+    @media (max-width:900px){ .split{grid-template-columns:1fr} }
+    .avatar{width:72px; height:72px; border-radius:50%; border:2px solid #2b3254; object-fit:cover; background:#0f1327}
+    .tiny{font-size:12px}
+    .kbd{padding:2px 6px; border:1px solid #2b3254; border-radius:6px; font-family:ui-monospace,monospace; font-size:12px}
+    .hr{height:1px; background:#222741; margin:14px 0}
+    .notice{background:#0b152a; border:1px dashed #355; padding:10px 12px; border-radius:10px; color:#cbe}
+    .chip{padding:6px 8px; border-radius:8px; background:#172042; border:1px solid #2b3254}
   </style>
 </head>
 <body>
   <div class="container">
-    <h1>Linktree Demo</h1>
-    <form id="registerForm">
-      <input type="text" id="username" placeholder="Kullanıcı adı" required>
-      <input type="email" id="email" placeholder="E-posta" required>
-      <input type="password" id="password" placeholder="Şifre" required>
-      <button type="submit">Kayıt Ol</button>
-    </form>
-    <div id="links" style="margin-top:20px; display:none;">
-      <h2>Bağlantılarınız</h2>
-      <a href="#" class="link">Örnek Link 1</a>
-      <a href="#" class="link">Örnek Link 2</a>
-    </div>
+    <div id="app"></div>
   </div>
 
   <script>
-    const form = document.getElementById('registerForm');
-    const linksDiv = document.getElementById('links');
+  // --- Utilities ---
+  const $ = (sel, el=document) => el.querySelector(sel);
+  const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+  const ls = {
+    get(key, fallback=null){ try{ return JSON.parse(localStorage.getItem(key)) ?? fallback }catch{ return fallback } },
+    set(key, val){ localStorage.setItem(key, JSON.stringify(val)) },
+    del(key){ localStorage.removeItem(key) }
+  };
 
-    form.addEventListener('submit', function(e) {
+  const DB_KEY = 'linktree_demo_db_v1';
+  const AUTH_KEY = 'linktree_demo_auth_v1';
+
+  // DB shape: { users: { [username]: {email, passHash, profile:{displayName,bio,themeColor,avatar}, links:[{id,title,url,clicks}] } } }
+  function initDB(){
+    const db = ls.get(DB_KEY);
+    if(!db){ ls.set(DB_KEY,{ users:{} }); }
+  }
+  function getDB(){ initDB(); return ls.get(DB_KEY); }
+  function setDB(db){ ls.set(DB_KEY, db); }
+
+  function hash(str){ return btoa(unescape(encodeURIComponent(str))).split('').reverse().join('') } // toy hash
+  function id(){ return Math.random().toString(36).slice(2,8) }
+
+  function register({username,email,password}){
+    username = username.trim().toLowerCase();
+    const db = getDB();
+    if(!/^[a-z0-9_\\.\\-]{3,24}$/.test(username)){
+      throw new Error('Kullanıcı adı 3-24 karakter, harf/rakam/._- içermelidir.');
+    }
+    if(db.users[username]) throw new Error('Bu kullanıcı adı zaten alınmış.');
+    const user = {
+      email,
+      passHash: hash(password),
+      profile: {
+        displayName: username,
+        bio: 'Bağlantılarım 👇',
+        themeColor: '#6d7cff',
+        avatar: ''
+      },
+      links: [
+        {id:id(), title:'Instagram', url:'https://instagram.com/', clicks:0},
+        {id:id(), title:'YouTube', url:'https://youtube.com/', clicks:0}
+      ]
+    };
+    db.users[username] = user;
+    setDB(db);
+    ls.set(AUTH_KEY, { username });
+    return { username };
+  }
+
+  function login({username,password}){
+    username = username.trim().toLowerCase();
+    const db = getDB();
+    const user = db.users[username];
+    if(!user) throw new Error('Kullanıcı bulunamadı.');
+    if(user.passHash !== hash(password)) throw new Error('Şifre hatalı.');
+    ls.set(AUTH_KEY, { username });
+    return { username };
+  }
+
+  function logout(){ ls.del(AUTH_KEY); }
+
+  function currentUser(){
+    const auth = ls.get(AUTH_KEY);
+    if(!auth) return null;
+    const db = getDB();
+    const user = db.users[auth.username];
+    return user ? { username: auth.username, ...user } : null;
+  }
+
+  function saveUser(username, userObj){
+    const db = getDB();
+    db.users[username] = userObj;
+    setDB(db);
+  }
+
+  // Public view read
+  function readPublic(username){
+    const db = getDB();
+    const user = db.users[username?.toLowerCase()];
+    if(!user) return null;
+    return { username, profile:user.profile, links:user.links };
+  }
+
+  function trackClick(username, linkId){
+    const db = getDB();
+    const user = db.users[username];
+    if(!user) return;
+    const link = user.links.find(l=>l.id===linkId);
+    if(link){ link.clicks = (link.clicks||0)+1; setDB(db); }
+  }
+
+  // --- Rendering ---
+  function app(){
+    const params = new URLSearchParams(location.search);
+    const mode = params.get('view');
+    const u = params.get('user');
+
+    if(mode === 'public' && u){
+      renderPublic(u);
+      return;
+    }
+    const me = currentUser();
+    if(!me){ renderAuth(); }
+    else { renderDashboard(me.username); }
+  }
+
+  function renderAuth(){
+    $('#app').innerHTML = `
+      <div class="grid">
+        <div class="between">
+          <div class="title">Linktree Benzeri Demo</div>
+          <a class="tag" href="?view=public&user=demo">Örnek Genel Görünüm</a>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div class="tabs" role="tablist">
+              <button class="tab active" data-tab="login">Giriş</button>
+              <button class="tab" data-tab="register">Kayıt Ol</button>
+            </div>
+            <span class="muted tiny">Demo; veriler tarayıcıda saklanır.</span>
+          </div>
+          <div id="forms" class="grid" style="margin-top:12px">
+            <form id="loginForm" class="grid" autocomplete="on">
+              <input class="input" name="username" placeholder="Kullanıcı adı" required>
+              <input class="input" name="password" type="password" placeholder="Şifre" required>
+              <button class="btn">Giriş Yap</button>
+            </form>
+            <form id="registerForm" class="grid" style="display:none" autocomplete="on">
+              <input class="input" name="username" placeholder="Kullanıcı adı (3-24, a-z 0-9 . _ -)" required>
+              <input class="input" name="email" type="email" placeholder="E-posta" required>
+              <input class="input" name="password" type="password" placeholder="Şifre" required>
+              <button class="btn ok">Kayıt Ol</button>
+            </form>
+          </div>
+        </div>
+        <div class="card notice">
+          <div><b>Not:</b> Sunucusuz bir demodur. Gerçek sürümde veriler bir veritabanında saklanmalı ve şifreler güçlü şekilde hashlenmelidir.</div>
+        </div>
+      </div>
+    `;
+    const tabs = $$('.tab');
+    const loginForm = $('#loginForm');
+    const registerForm = $('#registerForm');
+
+    tabs.forEach(t=>t.addEventListener('click',()=>{
+      tabs.forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      const which = t.dataset.tab;
+      loginForm.style.display = which==='login' ? 'grid':'none';
+      registerForm.style.display = which==='register' ? 'grid':'none';
+    }));
+
+    loginForm.addEventListener('submit', (e)=>{
       e.preventDefault();
-      const username = document.getElementById('username').value;
-      alert(username + ' başarıyla kayıt oldu!');
-      form.style.display = 'none';
-      linksDiv.style.display = 'block';
+      const f = new FormData(loginForm);
+      try{
+        login({ username:f.get('username'), password:f.get('password') });
+        app();
+      }catch(err){ alert(err.message); }
     });
+    registerForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const f = new FormData(registerForm);
+      try{
+        register({ username:f.get('username'), email:f.get('email'), password:f.get('password') });
+        app();
+      }catch(err){ alert(err.message); }
+    });
+  }
+
+  function renderDashboard(username){
+    const me = currentUser();
+    if(!me){ renderAuth(); return; }
+    const { profile, links } = me;
+    const shareUrl = location.origin + location.pathname + `?view=public&user=${username}`;
+
+    $('#app').innerHTML = `
+      <div class="grid">
+        <div class="between">
+          <div class="row">
+            <div class="title">Kontrol Paneli</div>
+            <span class="chip">@${username}</span>
+          </div>
+          <div class="row">
+            <a class="btn ghost" href="${shareUrl}" target="_blank">Genel Sayfayı Aç</a>
+            <button id="logoutBtn" class="btn danger">Çıkış</button>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="card">
+            <div class="between">
+              <div class="row">
+                <img class="avatar" src="${profile.avatar || ''}" onerror="this.src=''; this.style.background='#0f1327';" alt="avatar"/>
+                <div>
+                  <div style="font-weight:800">${profile.displayName || username}</div>
+                  <div class="muted tiny">Genel bağlantı sayfan</div>
+                </div>
+              </div>
+              <div class="tag">Paylaş: <span class="kbd">Ctrl+C</span> için tıkla</div>
+            </div>
+            <div class="hr"></div>
+            <div class="grid">
+              <label>Görünen İsim <input class="input" id="displayName" value="${profile.displayName||''}"></label>
+              <label>Biyografi <textarea class="input" id="bio" rows="2">${profile.bio||''}</textarea></label>
+              <label>Tema Rengi <input class="input" id="themeColor" type="color" value="${profile.themeColor||'#6d7cff'}"></label>
+              <label>Avatar URL <input class="input" id="avatar" placeholder="https://..." value="${profile.avatar||''}"></label>
+              <div class="row">
+                <button id="saveProfile" class="btn ok">Profili Kaydet</button>
+                <button id="copyLink" class="btn secondary">Paylaşım Linkini Kopyala</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="between">
+              <div class="row"><div style="font-weight:800">Bağlantılar</div><span class="tag">${links.length} adet</span></div>
+              <button id="addLink" class="btn">Yeni Bağlantı</button>
+            </div>
+            <div class="hr"></div>
+            <div id="linksList" class="list"></div>
+            <div class="hr"></div>
+            <div class="between">
+              <div class="row">
+                <button id="exportBtn" class="btn ghost">Dışa Aktar (JSON)</button>
+                <label class="btn ghost" style="cursor:pointer">
+                  İçeri Al
+                  <input id="importFile" type="file" accept="application/json" style="display:none">
+                </label>
+              </div>
+              <div class="muted tiny">Sürükle-bırak yerine "Yukarı/Aşağı" kullan</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card notice">
+          <div><b>Analitik:</b> Genel sayfadaki tıklamalar, her bağlantının yanındaki sayaçta birikir.</div>
+        </div>
+      </div>
+    `;
+
+    // Events
+    $('#logoutBtn').onclick = ()=>{ logout(); app(); };
+    $('#saveProfile').onclick = ()=>{
+      const me = currentUser(); if(!me) return;
+      me.profile.displayName = $('#displayName').value.trim() || username;
+      me.profile.bio = $('#bio').value;
+      me.profile.themeColor = $('#themeColor').value || '#6d7cff';
+      me.profile.avatar = $('#avatar').value.trim();
+      saveUser(username, { email: me.email, passHash: me.passHash, profile: me.profile, links: me.links });
+      alert('Profil güncellendi.');
+      renderDashboard(username);
+    };
+    $('#copyLink').onclick = async ()=>{
+      const shareUrl = location.origin + location.pathname + `?view=public&user=${username}`;
+      await navigator.clipboard.writeText(shareUrl);
+      alert('Bağlantı kopyalandı:\n' + shareUrl);
+    };
+    $('#addLink').onclick = ()=>{
+      const me = currentUser(); if(!me) return;
+      const title = prompt('Başlık:');
+      if(!title) return;
+      const url = prompt('URL (https:// ile):', 'https://');
+      if(!url) return;
+      me.links.push({id:id(), title, url, clicks:0});
+      saveUser(username, me);
+      renderDashboard(username);
+    };
+
+    // Render links
+    const list = $('#linksList');
+    me.links.forEach((l, idx)=>{
+      const row = document.createElement('div');
+      row.className = 'link-item';
+      row.innerHTML = `
+        <div>
+          <div style="font-weight:700">${l.title}</div>
+          <div class="muted tiny">${l.url}</div>
+          <div class="row tiny muted" style="margin-top:6px; gap:8px">
+            <span class="chip">Tıklama: ${l.clicks||0}</span>
+            <button data-act="up" class="btn ghost tiny">Yukarı</button>
+            <button data-act="down" class="btn ghost tiny">Aşağı</button>
+            <button data-act="edit" class="btn secondary tiny">Düzenle</button>
+            <button data-act="del" class="btn danger tiny">Sil</button>
+          </div>
+        </div>
+        <div>
+          <a class="btn ghost" href="${l.url}" target="_blank">Git</a>
+        </div>
+      `;
+      // actions
+      row.querySelector('[data-act="edit"]').onclick = ()=>{
+        const me2 = currentUser(); if(!me2) return;
+        const nt = prompt('Başlık:', l.title) ?? l.title;
+        const nu = prompt('URL:', l.url) ?? l.url;
+        l.title = nt; l.url = nu;
+        saveUser(username, me2);
+        renderDashboard(username);
+      };
+      row.querySelector('[data-act="del"]').onclick = ()=>{
+        if(!confirm('Silmek istiyor musun?')) return;
+        const me2 = currentUser(); if(!me2) return;
+        me2.links = me2.links.filter(x=>x.id!==l.id);
+        saveUser(username, me2);
+        renderDashboard(username);
+      };
+      row.querySelector('[data-act="up"]').onclick = ()=>{
+        const me2 = currentUser(); if(!me2) return;
+        if(idx>0){ const tmp = me2.links[idx-1]; me2.links[idx-1]=me2.links[idx]; me2.links[idx]=tmp; saveUser(username, me2); renderDashboard(username); }
+      };
+      row.querySelector('[data-act="down"]').onclick = ()=>{
+        const me2 = currentUser(); if(!me2) return;
+        if(idx<me2.links.length-1){ const tmp = me2.links[idx+1]; me2.links[idx+1]=me2.links[idx]; me2.links[idx]=tmp; saveUser(username, me2); renderDashboard(username); }
+      };
+      list.appendChild(row);
+    });
+
+    // Export / Import
+    $('#exportBtn').onclick = ()=>{
+      const db = getDB();
+      const dataStr = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(db.users[username], null, 2));
+      const a = document.createElement('a');
+      a.href = dataStr;
+      a.download = `linktree-${username}.json`;
+      a.click();
+    };
+    $('#importFile').onchange = async (e)=>{
+      const file = e.target.files[0];
+      if(!file) return;
+      const text = await file.text();
+      try{
+        const obj = JSON.parse(text);
+        const me2 = currentUser(); if(!me2) return;
+        saveUser(username, obj);
+        alert('İçeri aktarıldı.');
+        renderDashboard(username);
+      }catch(err){ alert('JSON okunamadı: '+err.message); }
+    };
+  }
+
+  function renderPublic(username){
+    const data = readPublic(username);
+    if(!data){
+      $('#app').innerHTML = `<div class="card"><div class="title">Kullanıcı bulunamadı</div><div class="muted">Bu kullanıcı adıyla bir profil yok.</div><div class="hr"></div><a class="btn" href="./">Geri dön</a></div>`;
+      return;
+    }
+    const { profile, links } = data;
+    document.title = profile.displayName + ' | Bağlantılar';
+
+    $('#app').innerHTML = `
+      <div class="grid" style="max-width:560px; margin:0 auto">
+        <div class="card" style="border-color:${profile.themeColor}">
+          <div class="row" style="gap:16px; align-items:center">
+            <img class="avatar" src="${profile.avatar||''}" onerror="this.src=''; this.style.background='#0f1327';" alt="avatar"/>
+            <div>
+              <div class="title" style="font-size:20px">${profile.displayName}</div>
+              <div class="muted tiny">@${username}</div>
+            </div>
+          </div>
+          <div class="hr"></div>
+          <div class="muted" style="white-space:pre-wrap">${profile.bio||''}</div>
+        </div>
+        ${links.map(l=>`
+          <a class="public-btn" style="border:2px solid ${profile.themeColor}; background:${profile.themeColor}22"
+             href="${l.url}" target="_blank" data-link="${l.id}">${l.title}</a>
+        `).join('')}
+        <div class="tiny muted" style="text-align:center;margin-top:8px">Bu bir demo sayfasıdır.</div>
+      </div>
+    `;
+    $$('.public-btn').forEach(btn=>{
+      btn.addEventListener('click', ()=> trackClick(username.toLowerCase(), btn.dataset.link));
+    });
+  }
+
+  // Seed demo user if not exists
+  initDB();
+  const db = getDB();
+  if(!db.users['demo']){
+    db.users['demo'] = {
+      email:'demo@example.com',
+      passHash: hash('demo123'),
+      profile:{ displayName:'Demo Kullanıcı', bio:'Örnek link listem 👇', themeColor:'#6d7cff', avatar:'' },
+      links:[
+        {id:id(), title:'Resmi Site', url:'https://example.com', clicks:0},
+        {id:id(), title:'Instagram', url:'https://instagram.com', clicks:0},
+        {id:id(), title:'YouTube', url:'https://youtube.com', clicks:0},
+      ]
+    };
+    setDB(db);
+  }
+
+  // Boot
+  app();
   </script>
 </body>
 </html>
